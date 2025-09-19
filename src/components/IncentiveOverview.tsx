@@ -12,7 +12,8 @@ import {
   Filter,
   ArrowUpDown,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Calendar
 } from 'lucide-react';
 import { Account, SalesData, IncentiveRule, User, IncentiveCalculation } from '../types';
 import { useSupabase } from '../hooks/useSupabase';
@@ -35,7 +36,8 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
   const [sortBy, setSortBy] = React.useState<'incentive' | 'revenue' | 'commission' | 'rate'>('incentive');
   const [sortOrder, setSortOrder] = React.useState<'asc' | 'desc'>('desc');
   const [filterBy, setFilterBy] = React.useState<'all' | 'earning' | 'not_earning'>('all');
-  const [monthFilter, setMonthFilter] = React.useState<string>('all');
+  const [selectedYear, setSelectedYear] = React.useState<string>(new Date().getFullYear().toString());
+  const [selectedMonth, setSelectedMonth] = React.useState<string>('all');
 
   // Load all users for name mapping
   React.useEffect(() => {
@@ -52,34 +54,35 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
     
     loadUsers();
   }, [currentUser.role, fetchUsers]);
+
+  // Get available years from sales data
+  const availableYears = useMemo(() => {
+    const years = new Set<string>();
+    salesData.forEach(data => {
+      const year = new Date(data.date).getFullYear().toString();
+      years.add(year);
+    });
+    return Array.from(years).sort((a, b) => parseInt(b) - parseInt(a));
+  }, [salesData]);
+
+  // Filter sales data by selected year and month
+  const filteredSalesData = useMemo(() => {
+    return salesData.filter(data => {
+      const dataDate = new Date(data.date);
+      const dataYear = dataDate.getFullYear().toString();
+      const dataMonth = (dataDate.getMonth() + 1).toString();
+      
+      const yearMatch = selectedYear === 'all' || dataYear === selectedYear;
+      const monthMatch = selectedMonth === 'all' || dataMonth === selectedMonth;
+      
+      return yearMatch && monthMatch;
+    });
+  }, [salesData, selectedYear, selectedMonth]);
+
   const calculateUserIncentive = (
-  // Generate month options for the last 12 months
-  const getMonthOptions = () => {
-    const options = [{ value: 'all', label: 'Semua Bulan' }];
-    const now = new Date();
-    
-    for (let i = 0; i < 12; i++) {
-      const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const monthLabel = date.toLocaleDateString('id-ID', { 
-        year: 'numeric', 
-        month: 'long' 
-      });
-      options.push({ value: monthKey, label: monthLabel });
-    }
-    
-    return options;
-  };
-
-  // Filter sales data by month
-  const filterSalesDataByMonth = (data: SalesData[]) => {
-    if (monthFilter === 'all') return data;
-    return data.filter(item => item.date.startsWith(monthFilter));
-  };
-
     userId: string, 
     userAccounts: Account[], 
-    allSalesData: SalesData[], 
+    filteredSalesData: SalesData[], 
     rules: IncentiveRule[]
   ): IncentiveCalculation | null => {
     if (userAccounts.length === 0) return null;
@@ -88,11 +91,8 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
     const applicableRules = rules.filter(rule => rule.is_active);
     if (applicableRules.length === 0) return null;
 
-    // Filter sales data by month first
-    allSalesData = filterSalesDataByMonth(allSalesData);
-
     // Get sales data for user's accounts
-    const userSalesData = allSalesData.filter(data => 
+    const userSalesData = filteredSalesData.filter(data => 
       userAccounts.some(acc => acc.id === data.account_id)
     );
 
@@ -229,7 +229,7 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
       
       userIds.forEach(userId => {
         const userAccounts = accounts.filter(acc => acc.user_id === userId);
-        const calculation = calculateUserIncentive(userId, userAccounts, salesData, activeRules);
+        const calculation = calculateUserIncentive(userId, userAccounts, filteredSalesData, activeRules);
         if (calculation) {
           userCalculations.push(calculation);
         }
@@ -239,14 +239,14 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
       const userAccounts = accounts.filter(acc => 
         currentUser.managed_accounts.includes(acc.id)
       );
-      const calculation = calculateUserIncentive(currentUser.id, userAccounts, salesData, activeRules);
+      const calculation = calculateUserIncentive(currentUser.id, userAccounts, filteredSalesData, activeRules);
       if (calculation) {
         userCalculations.push(calculation);
       }
     }
 
     return userCalculations.sort((a, b) => b.incentive_amount - a.incentive_amount);
-  }, [accounts, salesData, incentiveRules, currentUser, allUsers, monthFilter]);
+  }, [accounts, filteredSalesData, incentiveRules, currentUser, allUsers]);
 
   // Filter and sort calculations
   const filteredAndSortedCalculations = useMemo(() => {
@@ -308,6 +308,37 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
   const activeRules = incentiveRules.filter(rule => rule.is_active);
   const primaryActiveRule = activeRules[0]; // Show the first active rule in the header
 
+  const months = [
+    { value: 'all', label: 'Semua Bulan' },
+    { value: '1', label: 'Januari' },
+    { value: '2', label: 'Februari' },
+    { value: '3', label: 'Maret' },
+    { value: '4', label: 'April' },
+    { value: '5', label: 'Mei' },
+    { value: '6', label: 'Juni' },
+    { value: '7', label: 'Juli' },
+    { value: '8', label: 'Agustus' },
+    { value: '9', label: 'September' },
+    { value: '10', label: 'Oktober' },
+    { value: '11', label: 'November' },
+    { value: '12', label: 'Desember' },
+  ];
+
+  const getSelectedPeriodText = () => {
+    const yearText = selectedYear === 'all' ? 'Semua Tahun' : selectedYear;
+    const monthText = selectedMonth === 'all' ? 'Semua Bulan' : months.find(m => m.value === selectedMonth)?.label || selectedMonth;
+    
+    if (selectedYear === 'all' && selectedMonth === 'all') {
+      return 'Semua Periode';
+    } else if (selectedMonth === 'all') {
+      return `Tahun ${yearText}`;
+    } else if (selectedYear === 'all') {
+      return monthText;
+    } else {
+      return `${monthText} ${yearText}`;
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -318,7 +349,36 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
             {currentUser.role === 'superadmin' 
               ? 'Monitor incentive performance across all team members'
               : 'Track your incentive progress and earnings'}
+            {' • '}
+            <span className="font-medium text-purple-600">{getSelectedPeriodText()}</span>
           </p>
+        </div>
+        
+        {/* Date Filter */}
+        <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2">
+            <Calendar className="w-5 h-5 text-gray-400" />
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm bg-white"
+            >
+              <option value="all">Semua Tahun</option>
+              {availableYears.map(year => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
+          </div>
+          
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm bg-white"
+          >
+            {months.map(month => (
+              <option key={month.value} value={month.value}>{month.label}</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -399,7 +459,7 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
 
           {/* Filters and Sort */}
           <div className="bg-white rounded-xl border border-gray-100 p-4">
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
               <div className="flex items-center space-x-4">
                 <div className="flex items-center space-x-2">
                   <Filter className="w-5 h-5 text-gray-400" />
@@ -414,20 +474,8 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
                     <option value="not_earning">Tidak Mendapat Komisi</option>
                   </select>
                 </div>
-                
-                <div className="flex items-center space-x-2">
-                  <span className="text-sm font-medium text-gray-700">Bulan:</span>
-                  <select
-                    value={monthFilter}
-                    onChange={(e) => setMonthFilter(e.target.value)}
-                    className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
-                  >
-                    {getMonthOptions().map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </div>
               </div>
+              
               <div className="flex items-center space-x-4">
                 <div className="flex items-center space-x-2">
                   <ArrowUpDown className="w-5 h-5 text-gray-400" />
@@ -468,6 +516,12 @@ const IncentiveOverview: React.FC<IncentiveOverviewProps> = ({
                 <span className="text-sm text-gray-600">
                   Menampilkan {filteredAndSortedCalculations.length} dari {incentiveCalculations.length} user
                 </span>
+                {(selectedYear !== 'all' || selectedMonth !== 'all') && (
+                  <div className="flex items-center space-x-2 text-sm text-purple-600">
+                    <Calendar className="w-4 h-4" />
+                    <span>Periode: {getSelectedPeriodText()}</span>
+                  </div>
+                )}
               </div>
             </div>
 
